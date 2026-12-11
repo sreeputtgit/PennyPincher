@@ -1,0 +1,23 @@
+GL_Account,GL_Account_Name,Cost_Cluster,GL_Group
+610100,Salaries & Wages,Staff,Labour - Staff
+610200,Payroll Taxes,Staff,Labour - Staff
+610300,Social Security Contributions,Staff,Labour - Staff
+610400,Bonus Payout,Staff,Labour - Staff
+610450,Bonus Accrual,Staff,Labour - Staff
+610500,Awards & Recognition,Staff,Labour - Staff
+610900,Other Personnel Costs,Staff,Labour - Staff
+620100,Contingent Labour,Contingent Workforce,Labour - Contingent
+630100,External Engagements - Services,External Engagements,External Engagement
+640100,Software Licences & Subscriptions,Licenses,License
+650100,Travel - Lodging,Travel,Travel
+650200,Travel - Meals,Travel,Travel
+650300,Travel - Transportation,Travel,Travel
+650900,Travel - Other,Travel,Travel
+660100,Office Supplies,Miscellaneous,Misc
+660200,IT Hardware (non-capital),Miscellaneous,Misc
+660300,Office Furniture & Equipment,Miscellaneous,Misc
+660900,Misc Office Expenses,Miscellaneous,Misc
+690100,Labour Reclass to Projects - Staff,Staff,Reclass
+690200,Labour Reclass to Projects - Contingent,Contingent Workforce,Reclass
+690300,Labour Reclass to Projects - External,External Engagements,Reclass
+695100,Accrued Expenses (GR/IR not invoiced),(underlying cluster),Accrual
