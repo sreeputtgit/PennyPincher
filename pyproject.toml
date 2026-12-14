@@ -4,9 +4,12 @@ version = "0.1.0"
 description = "A small FinOps forecast, actuals, and PO comparison app"
 requires-python = ">=3.11"
 dependencies = [
+    "llama-index-llms-openrouter>=0.7.0",
     "openpyxl",
     "pandas",
+    "pinecone>=10",
     "plotly",
+    "python-dotenv>=1.2.4",
     "streamlit",
 ]
 
