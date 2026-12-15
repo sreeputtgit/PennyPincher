@@ -2,12 +2,14 @@
 
 import json
 from collections import defaultdict
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from llama_index.core.utils import get_tokenizer
 
 from pennypincher.documents import load_contracts, load_documents
-from pennypincher.index import build_chunks, save_chunks
+from pennypincher.index import build_chunks, save_chunks, upsert_chunks, verify_chunks
 
 
 def test_small_chunks_preserve_headers_sections_and_tags():
@@ -63,3 +65,38 @@ def test_jsonl_round_trip_and_rebuild(tmp_path):
     lines = path.read_text(encoding="utf-8").splitlines()
     assert [json.loads(line) for line in lines] == chunks
     assert any("€" in line for line in lines)
+
+
+def test_upload_caps_batches_and_preserves_records():
+    chunks = [{"_id": str(i), "chunk_text": "invoice", "amount_eur": i} for i in range(1136)]
+    documents = Mock()
+    documents.upsert.side_effect = lambda **kw: SimpleNamespace(upserted_count=len(kw["documents"]))
+    upsert_chunks(documents, chunks)
+    calls = documents.upsert.call_args_list
+    assert all(call.kwargs["namespace"] == "week2-documents" for call in calls)
+    batches = [call.kwargs["documents"] for call in calls]
+    assert [len(batch) for batch in batches] == [96] * 11 + [80]
+    assert [doc for batch in batches for doc in batch] == chunks
+
+
+def test_partial_upload_stops():
+    documents = Mock()
+    documents.upsert.return_value.upserted_count = 0
+    with pytest.raises(RuntimeError, match="Incomplete upload"):
+        upsert_chunks(documents, [{"_id": "a", "chunk_text": "test"}])
+
+
+def test_verify_retries_missing_records_and_checks_tags(monkeypatch):
+    monkeypatch.setattr("pennypincher.index.time.sleep", lambda seconds: None)
+    documents = Mock()
+    chunk = {"_id": "a", "chunk_text": "test", "vendor": "Example"}
+    documents.fetch.side_effect = [
+        SimpleNamespace(documents={}),
+        SimpleNamespace(documents={"a": chunk}),
+    ]
+    verify_chunks(documents, [chunk])
+    documents.fetch.assert_called_with(namespace="week2-documents", ids=["a"])
+    documents.fetch.side_effect = None
+    documents.fetch.return_value.documents = {"a": {**chunk, "vendor": "Wrong"}}
+    with pytest.raises(TimeoutError, match="Verification failed"):
+        verify_chunks(documents, [chunk])
