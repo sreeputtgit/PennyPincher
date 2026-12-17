@@ -79,3 +79,81 @@ def test_command(index, monkeypatch, capsys, mode):
     output = capsys.readouterr().out
     assert f"Mode: {mode}" in output
     assert "Terms a" in output and "terms.md" in output
+
+
+@pytest.fixture
+def answering(monkeypatch):
+    fake_search = Mock(return_value=[
+        {"source": "terms.md", "tags": {"section": "3"}, "text": "Cap €50,000."},
+        {"source": "Actuals_FY2026.xlsx", "text": "June services",
+         "tags": {"excel_row": 566.0, "document_no": 5105600846.0, "reference": "007-2026061"}},
+    ])
+    model = Mock()
+    monkeypatch.setattr(ask, "search", fake_search)
+    monkeypatch.setattr(ask, "get_model", lambda: model)
+    return fake_search, model
+
+
+def test_answer_prompt_and_sources(answering):
+    search, model = answering
+    text = "June fee [007-2026061, 2026-07-14]. Cap €50,000 [terms.md §3] [terms.md §3]."
+    model.complete.return_value.text = text
+    result = ask.answer("Allowed?")
+    search.assert_called_once_with("Allowed?", top_k=5, mode="hybrid")
+    prompt = model.complete.call_args.args[0]
+    for part in ("Allowed?", "[terms.md §3]", "[007-2026061, 2026-07-14]",
+                 "Cap €50,000.", "June services", ask.NOT_FOUND, "ONLY"):
+        assert part in prompt
+    assert result == {"answer": text, "sources": ["007-2026061, 2026-07-14", "terms.md §3"],
+                      "citation_ok": True, "warning": None}
+
+
+def test_kestrel_postings_stay_distinct(answering):
+    search, model = answering
+    search.return_value = [
+        {"source": "Actuals_FY2026.xlsx", "text": "Kestrel", "tags": {
+            "reference": "002-2026071", "document_no": number, "excel_row": row}}
+        for row, number in [(562, 5105600704), (568, 5105600707)]
+    ]
+    labels = ["002-2026071, 2026-07-14", "002-2026071, 2026-07-17"]
+    model.complete.return_value.text = f"Twice [{labels[0]}] [{labels[1]}]."
+    result = ask.answer("Duplicate?")
+    assert result["sources"] == labels
+    assert result["citation_ok"]
+
+
+@pytest.mark.parametrize("text,sources", [
+    ("No evidence.", []),
+    ("Wrong section [terms.md §4].", []),
+    ("Cap [terms.md §3]. Another claim.", ["terms.md §3"]),
+    ("Paid [terms.md §3] [007-2026061, 2026-07-15].", ["terms.md §3"]),
+])
+def test_citation_failures_preserve_answer(answering, text, sources):
+    _, model = answering
+    model.complete.return_value.text = text
+    result = ask.answer("Fees?")
+    assert result["answer"] == text
+    assert result["sources"] == sources
+    assert result["citation_ok"] is False
+    assert result["warning"]
+
+
+def test_refusal_with_and_without_hits(answering):
+    search, model = answering
+    model.complete.return_value.text = ask.NOT_FOUND
+    expected = {"answer": "I couldn't find this in my documents.", "sources": [],
+                "citation_ok": True, "warning": None}
+    assert ask.answer("AWS?") == expected
+    search.return_value = []
+    assert ask.answer("AWS?") == expected
+    model.complete.assert_called_once()
+
+
+def test_answer_command_shows_warning(answering, monkeypatch, capsys):
+    search, model = answering
+    model.complete.return_value.text = "No citation here."
+    monkeypatch.setattr("sys.argv", ["ask", "--answer", "--mode", "keyword", "Fees?"])
+    ask.main()
+    search.assert_called_once_with("Fees?", top_k=5, mode="keyword")
+    output = capsys.readouterr().out
+    assert "No citation here." in output and "citation_ok: false" in output and "Warning:" in output
