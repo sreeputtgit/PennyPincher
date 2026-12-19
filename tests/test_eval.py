@@ -31,10 +31,14 @@ def test_only_first_five_count_even_when_no_sources_cited(monkeypatch):
     invoice = {"tags": {"source_type": "actual", "reference": "007-2026061"},
                "source": "Actuals_FY2026.xlsx"}
     hits = [contract] + [wrong] * 4 + [invoice]
-    monkeypatch.setattr(evaluation, "answer", lambda q: fake_result(hits))
+    monkeypatch.setattr(evaluation, "answer", lambda q, top_k: fake_result(hits))
     row = evaluation.evaluate(question)
     assert row["retrieval_hit"] == "yes" and row["all_sources_found"] == "no"
     assert "Invoice 007-2026061: no" in row["source_checks"]
+    for rank in (6, 7, 8):
+        hits = [contract] + [wrong] * (rank - 2) + [invoice]
+        assert evaluation.evaluate(question, top_k=rank - 1)["all_sources_found"] == "no"
+        assert evaluation.evaluate(question, top_k=8)["all_sources_found"] == "yes"
     hits.pop(0)
     assert evaluation.evaluate(question)["source_checks"].startswith("Tidemark §3: no")
 
@@ -69,3 +73,25 @@ def test_csv_summary_skip_and_failure(monkeypatch, tmp_path, capsys):
     assert "Refusals 3 (correct 2/2, unexpected 1)" in summary
     assert "Citation OK 13/13" in summary
     assert "Average time 2.50 seconds" in summary
+
+
+def test_default_and_custom_files(monkeypatch, tmp_path, capsys):
+    questions = evaluation.read_questions()
+    monkeypatch.setattr(evaluation, "FOLDER", tmp_path)
+    monkeypatch.setattr(evaluation, "read_questions", lambda: questions[:1])
+    fake = Mock(return_value=fake_result([], evaluation.NOT_FOUND))
+    monkeypatch.setattr(evaluation, "answer", fake)
+    evaluation.run()
+    fake.assert_called_once_with(questions[0]["question"], top_k=5)
+    baseline = tmp_path / "results_top5.csv"
+    original = baseline.read_bytes()
+    fake.return_value = dict(fake_result([]), citation_ok=False, elapsed_seconds=3)
+    evaluation.run(top_k=8)
+    fake.assert_called_with(questions[0]["question"], top_k=8)
+    assert baseline.read_bytes() == original
+    assert (tmp_path / "results_top8.csv").exists()
+    table = " ".join(capsys.readouterr().out.split())
+    assert "Top 5 Top 8" in table
+    assert "Unexpected refusals 1 0" in table
+    assert "Citation OK 1/1 0/1" in table
+    assert "Average time 2.50s 3.00s" in table

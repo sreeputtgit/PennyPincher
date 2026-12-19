@@ -1,5 +1,6 @@
 """Run the Week 2 questions with python -m evals.run_eval."""
 
+import argparse
 import csv
 from pathlib import Path
 from statistics import mean
@@ -55,17 +56,17 @@ def yes_no(value):
     return "yes" if value else "no"
 
 
-def evaluate(question):
+def evaluate(question, top_k=5):
     row = {key: question[key] for key in ("id", "question", "expected_sources", "expected_refusal")}
     if question["status"] == "not routed yet":
         return dict(row, status="not routed yet", answer="not routed yet")
     try:
-        result = answer(question["question"])
+        result = answer(question["question"], top_k=top_k)
     except Exception as error:
         # Avoid storing credentials or service response bodies.
         return dict(row, status="error", error=type(error).__name__)
 
-    hits = result["retrieved_hits"][:5]
+    hits = result["retrieved_hits"][:top_k]
     checks = {
         check: any(matches(check, hit) for hit in hits)
         for check in question["checks"].split("; ") if check
@@ -101,19 +102,55 @@ def print_summary(rows):
         print(f"Average time {mean(r['seconds'] for r in completed):.2f} seconds")
 
 
-def run(output=FOLDER / "results.csv"):
+def comparison_metrics(rows):
+    """Summarize saved CSV rows, excluding skipped questions and service errors."""
+    completed = [r for r in rows if r["status"] == "completed"]
+    checked = [r for r in completed if r["all_sources_found"]]
+    found = sum(r["all_sources_found"] == "yes" for r in checked)
+    unexpected = sum(r["refused"] == "yes" and r["expected_refusal"] == "no" for r in completed)
+    citations = sum(r["citation_ok"].lower() == "true" for r in completed)
+    seconds = [float(r["seconds"]) for r in completed]
+    return {
+        "All expected sources retrieved": f"{found}/{len(checked)}",
+        "Unexpected refusals": str(unexpected),
+        "Citation OK": f"{citations}/{len(completed)}",
+        "Average time": f"{mean(seconds):.2f}s" if seconds else "N/A",
+    }
+
+
+def print_comparison(baseline, output, top_k):
+    with baseline.open(encoding="utf-8-sig", newline="") as file:
+        before = comparison_metrics(csv.DictReader(file))
+    with output.open(encoding="utf-8-sig", newline="") as file:
+        after = comparison_metrics(csv.DictReader(file))
+    print(f"\n{'Metric':<32}{'Top 5':>10}{f'Top {top_k}':>10}")
+    for metric in before:
+        print(f"{metric:<32}{before[metric]:>10}{after[metric]:>10}")
+
+
+def run(output=None, *, top_k=5):
+    if not 1 <= top_k <= 10_000:
+        raise ValueError("top_k must be between 1 and 10,000.")
+    if output is None:
+        output = FOLDER / f"results_top{top_k}.csv"
     rows = []
     with output.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=FIELDS)
         writer.writeheader()
         for question in read_questions():
-            row = evaluate(question)
+            row = evaluate(question, top_k)
             writer.writerow(row)
             file.flush()
             rows.append(row)
             print(row["id"], row["status"], row.get("error", ""), row.get("seconds", ""), flush=True)
     print_summary(rows)
+    baseline = output.with_name("results_top5.csv")
+    if top_k != 5 and baseline.exists():
+        print_comparison(baseline, output, top_k)
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--top-k", type=int, default=5, help="Chunks per question (default 5)")
+    args = parser.parse_args()
+    run(top_k=args.top_k)

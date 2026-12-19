@@ -211,9 +211,9 @@ def _check_citations(text, hits):
             "warning": " ".join(warnings) or None}
 
 
-def answer(question: str, *, mode: str = "hybrid") -> dict:
+def answer(question: str, *, mode: str = "hybrid", top_k: int = TOP_K) -> dict:
     started = time.perf_counter()
-    hits = search(question, top_k=TOP_K, mode=mode)
+    hits = search(question, top_k=top_k, mode=mode)
     text = NOT_FOUND
     if hits:
         _add_posting_dates(hits)

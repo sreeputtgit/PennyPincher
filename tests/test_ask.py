@@ -166,3 +166,10 @@ def test_answer_command_shows_warning(answering, monkeypatch, capsys):
     search.assert_called_once_with("Fees?", top_k=5, mode="keyword")
     output = capsys.readouterr().out
     assert "No citation here." in output and "citation_ok: false" in output and "Warning:" in output
+
+
+def test_answer_forwards_custom_top_k(answering):
+    search, model = answering
+    model.complete.return_value.text = ask.NOT_FOUND
+    ask.answer("Fees?", top_k=8)
+    search.assert_called_once_with("Fees?", top_k=8, mode="hybrid")
