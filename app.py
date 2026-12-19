@@ -9,6 +9,7 @@ from pennypincher.loaders import load_data
 from pennypincher.po_status import get_po_status
 from pennypincher.theme import MEASURE_COLORS, VARIANCE_SIGNAL_COLORS
 from pennypincher.variance import calculate_variance
+from pennypincher.ask import answer
 
 
 st.set_page_config(page_title="PennyPincher", page_icon="💶", layout="wide")
@@ -185,7 +186,7 @@ st.caption(
     "reclasses and accruals are excluded from actuals."
 )
 
-variance_tab, po_tab = st.tabs(["Variance", "PO status"])
+variance_tab, po_tab, ask_tab = st.tabs(["Variance", "PO status", "Ask PennyPincher"])
 
 with variance_tab:
     if variance_view == "YTD summary":
@@ -466,3 +467,50 @@ with po_tab:
                     na_rep="—",
                 )
             st.dataframe(styled_po, width="stretch", hide_index=True)
+
+
+with ask_tab:
+    st.subheader("Ask PennyPincher")
+    st.caption(
+        "Search the indexed contracts, close policy, invoice lines and POs. "
+        "Dashboard filters and replacement files don’t change these sources."
+    )
+    st.write("Try an example")
+    examples = [
+        ("Tidemark €68,400", "Is Tidemark allowed to bill €68,400 for June?"),
+        ("Northgate August invoice", "Should we pay Northgate's €6,240 invoice from August?"),
+        ("Rumpel’s hourly rate", "What is Rumpel Stiltskin's hourly rate?"),
+    ]
+    example_clicked = False
+    for column, (label, example) in zip(st.columns(3), examples):
+        if column.button(label, width="stretch"):
+            st.session_state.ask_question = example
+            example_clicked = True
+
+    with st.form("ask_form"):
+        question = st.text_input("Your question", key="ask_question").strip()
+        submitted = st.form_submit_button("Ask", type="primary")
+
+    if submitted or example_clicked:
+        st.session_state.pop("ask_result", None)
+        if not question:
+            st.warning("Enter a question or choose an example.")
+        else:
+            with st.spinner("Searching documents and preparing your answer…"):
+                try:
+                    st.session_state.ask_result = answer(question)
+                except Exception:
+                    st.error("Couldn’t retrieve an answer. Please try again.")
+
+    result = st.session_state.get("ask_result")
+    if result:
+        st.subheader("Answer")
+        st.caption(f"Answered in {result['elapsed_seconds']:.2f} seconds")
+        st.write(result["answer"])
+        if not result["citation_ok"]:
+            st.warning(result["warning"])
+        if result["source_details"]:
+            st.subheader("Sources")
+            for detail in result["source_details"]:
+                with st.expander(detail["label"]):
+                    st.text(detail["text"])

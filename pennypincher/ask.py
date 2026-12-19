@@ -2,7 +2,7 @@
 
 import argparse
 import re
-
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -212,12 +212,22 @@ def _check_citations(text, hits):
 
 
 def answer(question: str, *, mode: str = "hybrid") -> dict:
+    started = time.perf_counter()
     hits = search(question, top_k=TOP_K, mode=mode)
-    if not hits:
-        return _check_citations(NOT_FOUND, [])
-    _add_posting_dates(hits)
-    response = get_model().complete(build_prompt(question, hits))
-    return _check_citations(response.text.strip(), hits)
+    text = NOT_FOUND
+    if hits:
+        _add_posting_dates(hits)
+        text = get_model().complete(build_prompt(question, hits)).text.strip()
+    result = _check_citations(text, hits)
+    # A section may span multiple chunks. Keep them together under its citation.
+    result["source_details"] = [
+        {"label": label, "text": "\n\n".join(
+            hit["text"] for hit in hits if citation_label(hit) == label
+        )}
+        for label in result["sources"]
+    ]
+    result["elapsed_seconds"] = time.perf_counter() - started
+    return result
 
 
 def main():
