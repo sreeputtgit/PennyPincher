@@ -226,6 +226,7 @@ def answer(question: str, *, mode: str = "hybrid") -> dict:
         )}
         for label in result["sources"]
     ]
+    result["retrieved_hits"] = hits
     result["elapsed_seconds"] = time.perf_counter() - started
     return result
 

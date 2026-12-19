@@ -104,6 +104,7 @@ def test_answer_prompt_and_sources(answering):
     for part in ("Allowed?", "[terms.md §3]", "[007-2026061, 2026-07-14]",
                  "Cap €50,000.", "June services", ask.NOT_FOUND, "ONLY"):
         assert part in prompt
+    assert result.pop("retrieved_hits") == search.return_value
     assert result.pop("elapsed_seconds") >= 0
     assert result.pop("source_details") == [
         {"label": "007-2026061, 2026-07-14", "text": "June services"},
@@ -151,9 +152,9 @@ def test_refusal_with_and_without_hits(answering, monkeypatch):
     expected = {"answer": "I couldn't find this in my documents.", "sources": [],
                 "source_details": [], "elapsed_seconds": 2,
                 "citation_ok": True, "warning": None}
-    assert ask.answer("AWS?") == expected
+    assert ask.answer("AWS?") == {**expected, "retrieved_hits": search.return_value}
     search.return_value = []
-    assert ask.answer("AWS?") == expected
+    assert ask.answer("AWS?") == {**expected, "retrieved_hits": search.return_value}
     model.complete.assert_called_once()
 
 
